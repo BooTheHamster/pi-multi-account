@@ -1,4 +1,4 @@
-# pi-multi-account
+# pi-multi-account — Unofficial Fork
 
 Automatic multi-account failover & rotation for [Pi Agent](https://pi.dev/), across **Anthropic (Claude)**, **native OpenAI / ChatGPT and legacy Codex**, **Kimi For Coding**, **Cursor**, **Qwen / Alibaba**, and **Ollama**.
 
@@ -8,7 +8,7 @@ When the account you are using hits a quota or rate limit, `pi-multi-account` tr
 
 This is [BooTheHamster's fork](https://github.com/BooTheHamster/pi-multi-account) of [Sarrius/pi-multi-account](https://github.com/Sarrius/pi-multi-account). It adds configurable account display names so accounts with the same email can be distinguished without renaming their provider IDs.
 
-The npm installation command below installs the upstream package, not this fork; it does not imply that these changes have been published upstream. Keep only one copy of the extension enabled.
+This unofficial fork is maintained by BooTheHamster and distributed independently under the MIT license. Credit for the original project belongs to Sarrius and the upstream contributors. Keep only one copy of the extension enabled.
 
 Fork additions:
 
@@ -37,9 +37,26 @@ See [Account display names](#account-display-names) for examples and lifecycle d
 
 ## Install
 
-```bash
-pi install npm:pi-multi-account
+The fork is intended for distribution through GitLab Package Registry. Once a release has been published, configure npm to use the project registry (replace `GITLAB_HOST` and `PROJECT_ID`):
+
+```ini
+@boothehamster:registry=https://GITLAB_HOST/api/v4/projects/PROJECT_ID/packages/npm/
 ```
+
+For a private registry, configure a read-only package token in your user npm configuration; never commit credentials. Then, with Pi closed:
+
+```bash
+pi remove npm:pi-multi-account
+pi install npm:@boothehamster/pi-multi-account
+```
+
+Alternatively, install the fork directly from GitHub instead of the npm package:
+
+```bash
+pi install git:github.com/BooTheHamster/pi-multi-account
+```
+
+Use only one installation method. The original upstream package remains available as `npm:pi-multi-account`.
 
 Restart Pi or run `/reload` after installation.
 
