@@ -1,4 +1,4 @@
-name: Build Fork NPM Package
+name: NPM Package
 
 on:
   push:
@@ -40,4 +40,3 @@ jobs:
           name: pi-multi-account-npm
           path: "*.tgz"
           retention-days: 30
-          
