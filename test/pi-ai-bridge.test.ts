@@ -2,10 +2,11 @@
 // adapter with fake factories: no browser, token refresh endpoint, or credentials.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 const rootPath = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,6 +20,10 @@ test("host provider factories preserve OAuth callbacks, refresh signals, and Cod
 		mkdirSync(coding, { recursive: true });
 		writeFileSync(join(coding, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent", type: "module", exports: "./index.js" }));
 		writeFileSync(join(coding, "index.js"), "export function convertToLlm() { throw new Error('unsupported fixture projection'); }\n");
+		// Use the real host TUI, including its transitive dependencies, without replacing the fake OAuth SDK.
+		const hostRequire = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
+		const tui = dirname(dirname(hostRequire.resolve("@earendil-works/pi-tui")));
+		symlinkSync(tui, join(root, "node_modules", "@earendil-works", "pi-tui"), "junction");
 		const sdk = join(root, "node_modules", "@earendil-works", "pi-ai");
 		mkdirSync(join(sdk, "providers"), { recursive: true });
 		writeFileSync(join(sdk, "package.json"), JSON.stringify({
@@ -71,7 +76,7 @@ export function ${factory}() { return { auth: { oauth: {
 		writeFileSync(driver, `
 process.env.PI_CODING_AGENT_DIR = ${JSON.stringify(agent)};
 process.env.PI_CURSOR_PROVIDER_ROOT = ${JSON.stringify(join(root, "no-cursor"))};
-const {default: extension} = await import(${JSON.stringify(join(ext, "index.ts"))});
+const {default: extension} = await import(${JSON.stringify(pathToFileURL(join(ext, "index.ts")).href)});
 const registrations = new Map();
 await extension({registerProvider: (id, config) => registrations.set(id, config),
  registerCommand() {}, on() {}, setModel: async () => true,

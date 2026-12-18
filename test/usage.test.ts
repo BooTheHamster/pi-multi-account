@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
 	fetchUsageSnapshot,
@@ -857,7 +858,8 @@ test("xAI usage fetch sends conservative headers and never exposes the token", a
 	assert.notEqual(seen?.headers.get("x-userid"), "must-not-be-used-as-xai-user-id");
 	assert.equal(seen?.headers.get("x-grok-client-mode"), "headless");
 	const clientVersion = seen?.headers.get("x-grok-client-version") ?? "";
-	assert.match(clientVersion, /^pi-multi-account(\/|$)/);
+	const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+	assert.equal(clientVersion, `${manifest.name}/${manifest.version}`);
 	assert.equal(clientVersion, xaiHostClientVersion());
 	assert.doesNotMatch(clientVersion, /grok-cli\/\d/);
 	assert.equal(snapshot.family, "xai");
