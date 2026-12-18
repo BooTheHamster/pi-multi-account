@@ -1,3 +1,7 @@
+[![CI](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/ci.yml/badge.svg)](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/ci.yml)
+
+[![Build Fork NPM Package](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/publish.yml/badge.svg)](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/publish.yml)
+
 # pi-multi-account — Unofficial Fork
 
 Automatic multi-account failover & rotation for [Pi Agent](https://pi.dev/), across **Anthropic (Claude)**, **native OpenAI / ChatGPT and legacy Codex**, **Kimi For Coding**, **Cursor**, **Qwen / Alibaba**, and **Ollama**.
