@@ -9466,9 +9466,10 @@ test("failover messages are stamped with the running version so a stale (un-rest
 		current: { provider: "anthropic", id: "claude-opus-4-8" },
 	});
 	await finishError(t, "anthropic", "claude-opus-4-8", "429 rate_limit_error");
+	const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 	assert.ok(
-		t.rec.notifies.some((n) => /Provider failover \[v\d+\.\d+\.\d+\]:/.test(n)),
-		"the switch message carries [vX.Y.Z]; its ABSENCE in a window means that window runs old code",
+		t.rec.notifies.some((n) => n.startsWith(`Provider failover [v${version}]:`)),
+		`the switch message must carry the exact package version [v${version}]; a missing or different stamp indicates stale code`,
 	);
 });
 
