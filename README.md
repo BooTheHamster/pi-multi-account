@@ -1,4 +1,4 @@
-[![CI](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/ci.yml/badge.svg)](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/ci.yml)[![Build Fork NPM Package](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/publish.yml/badge.svg)](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/publish.yml)
+[![CI](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/ci.yml/badge.svg)](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/ci.yml)[![NPM Package](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/publish.yml/badge.svg)](https://github.com/BooTheHamster/pi-multi-account/actions/workflows/publish.yml)
 
 # pi-multi-account — Unofficial Fork
 
