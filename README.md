@@ -4,6 +4,21 @@ Automatic multi-account failover & rotation for [Pi Agent](https://pi.dev/), acr
 
 When the account you are using hits a quota or rate limit, `pi-multi-account` transparently switches to the next authenticated account/model and (optionally) resumes the interrupted task — so a long agent run does not die just because one account ran out of budget.
 
+## About this fork
+
+This is [BooTheHamster's fork](https://github.com/BooTheHamster/pi-multi-account) of [Sarrius/pi-multi-account](https://github.com/Sarrius/pi-multi-account). It adds configurable account display names so accounts with the same email can be distinguished without renaming their provider IDs.
+
+The account-label feature is developed on `feature/account-labels`. The npm installation command below installs the upstream package, not this fork; it does not imply that these changes have been published upstream. Keep only one copy of the extension enabled.
+
+Fork additions:
+
+- `/multi-account rename <provider-id> <name>` assigns a persistent name.
+- `/multi-account unrename <provider-id>` restores the original display.
+- Labels appear in account listings, status, limits, the account-local model picker, switch notifications and the usage footer. Provider IDs remain visible where needed for diagnostics.
+- Authentication, token refresh, quotas, failover decisions, model registration and child-agent routing keep their existing contracts. The built-in `/model` and `/login` menus are unchanged.
+
+See [Account display names](#account-display-names) for examples and lifecycle details.
+
 ## What it does
 
 - **Auto-discovers** every authenticated account from `~/.pi/agent/auth.json` (Anthropic Claude Pro/Max, native OpenAI ChatGPT OAuth, legacy Codex, Kimi For Coding, Cursor, Qwen/Alibaba, and Ollama) and builds the failover rotation dynamically — no manual config editing.
@@ -127,7 +142,44 @@ All three names are aliases for the same command: `/multi-account`, `/provider-f
 
 ### Account display names
 
-Use `/multi-account rename openai-codex Personal` and `/multi-account rename openai-codex-account-2 Work Team` to distinguish accounts, even when they share an email. Names are saved in `provider-failover.json` as `accountLabels`, keyed by the original provider ID. They are presentation only: routing, credentials, quotas, model registration and the built-in `/model` and `/login` menus retain the original IDs. Accounts without a name keep their existing display. Labels survive re-login to the same slot and are removed after a successful `remove` or for successfully deleted slots in `clear`; if saving that removal fails, use `unrename` as prompted. Other running sessions pick up changes on `reload` or restart. Names are limited to 160 UTF-16 code units; terminal control and formatting characters are rejected (Unicode ZWJ is allowed).
+Give each existing account slot a name, even when multiple slots share the same email:
+
+```text
+/multi-account rename openai-codex Personal Plus
+/multi-account rename openai-codex-account-2 Work Team
+/multi-account accounts
+/multi-account accounts refresh
+```
+
+The `Alias` column shows the custom name; `Slot`, `Account` and `Plan` still show the original provider ID, provider-reported account and subscription. `refresh` updates provider metadata without overwriting your labels. Labels also appear in `/multi-account status`, `/multi-account limits`, `/multi-account pick`, switch notifications and the usage footer when it is enabled. `pick` still selects a model for the current account, not a different account.
+
+Rename an account again to replace its label, or remove the label to restore its original display:
+
+```text
+/multi-account rename openai-codex-account-2 Project Team
+/multi-account unrename openai-codex-account-2
+```
+
+Both commands complete provider IDs. Use the exact slot ID, not an email, family nickname or display name. Names may contain spaces and Unicode and do not need quotes; surrounding whitespace is trimmed. Empty names, terminal control and formatting characters are rejected (Unicode ZWJ is allowed). The limit is 160 UTF-16 code units. `rename` requires an existing account; `unrename` also works for a removed slot with a leftover label.
+
+Names are saved in `~/.pi/agent/provider-failover.json` under `accountLabels`, keyed by the original provider ID. For example, merge this field into your existing configuration rather than replacing the file:
+
+```json
+{
+  "accountLabels": {
+    "openai-codex": "Personal Plus",
+    "openai-codex-account-2": "Work Team"
+  }
+}
+```
+
+- Accounts without a valid custom label keep their original display.
+- Labels survive Pi restarts and re-login to the same slot; they are not copied to new slots.
+- A successful `remove` deletes that slot's label. A partially successful `clear` deletes labels only for the slots actually removed.
+- If an account is removed but its label cannot be saved, a warning names the slot and asks you to run `unrename`. Credentials are not restored. Remove that stale label before reusing the slot.
+- Command writes preserve unrelated settings. Other running sessions adopt changes after `/multi-account reload` or restart.
+
+Labels are presentation only. Continue using the original provider IDs for model selection, routing and account commands. Credentials, quotas, model registration, child-agent routing and the built-in `/model` and `/login` menus are unchanged.
 
 ### Exclude without logging out
 
@@ -190,6 +242,7 @@ A default config is created at `~/.pi/agent/provider-failover.json` on first run
 | `autoContinue` | `true` | Immediately continue after a successful account/model switch or same-route temporary retry. This does not control the all-accounts-limited wait. |
 | `resumeAfterAllAccountsRecover` | `true` | When a real quota/rate limit leaves every compatible account cooling, keep the interrupted task armed in the current live session and resume on the first account that becomes genuinely usable. Independent of `autoContinue`; set `false` to opt out. |
 | `autoDiscover` | `true` | Auto-discover accounts from `auth.json`. |
+| `accountLabels` | `{}` | Display-only names keyed by exact provider/account ID, managed by `rename` / `unrename`. Unlabelled accounts retain their original display; IDs and routing never change. |
 | `excludedProviders` | `[]` | Exact provider/account IDs excluded from discovered and configured rotation, e.g. `["opencode-go", "kimi-coding-account-2"]`. Credentials and catalog entries are preserved. |
 | `excludedModels` | `[]` | Exact `provider/model-id` destinations excluded from rotation, e.g. `["opencode-go/glm-5.1"]`. No wildcard or family matching; manual model selection remains available. |
 | `autoDiscoverModels` | `true` | Fetch OpenAI's authenticated model catalog for every Codex account and register new models on that account's alias automatically. |
