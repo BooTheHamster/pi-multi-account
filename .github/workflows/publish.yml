@@ -39,13 +39,3 @@ jobs:
           name: pi-multi-account-npm
           path: "*.tgz"
           retention-days: 30
-
-  publish:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      
