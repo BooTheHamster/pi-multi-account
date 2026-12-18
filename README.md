@@ -8,7 +8,7 @@ When the account you are using hits a quota or rate limit, `pi-multi-account` tr
 
 This is [BooTheHamster's fork](https://github.com/BooTheHamster/pi-multi-account) of [Sarrius/pi-multi-account](https://github.com/Sarrius/pi-multi-account). It adds configurable account display names so accounts with the same email can be distinguished without renaming their provider IDs.
 
-The account-label feature is developed on `feature/account-labels`. The npm installation command below installs the upstream package, not this fork; it does not imply that these changes have been published upstream. Keep only one copy of the extension enabled.
+The npm installation command below installs the upstream package, not this fork; it does not imply that these changes have been published upstream. Keep only one copy of the extension enabled.
 
 Fork additions:
 
