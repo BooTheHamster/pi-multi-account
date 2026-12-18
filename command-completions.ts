@@ -6,6 +6,7 @@ export interface CompletionItem {
 
 export interface CompletionContext {
 	rotation: readonly string[];
+	accounts?: readonly string[];
 	invalidated?: readonly string[];
 	excluded?: readonly string[];
 	cooldownProviders?: readonly string[];
@@ -28,6 +29,9 @@ const ACCOUNT_FAMILIES = ["anthropic", "openai", "codex", "kimi", "cursor", "oll
 const accounts = (context: CompletionContext): Choice[] =>
 	context.rotation.map(value => ({ value, description: "Account in the rotation" }));
 
+const labelAccounts = (context: CompletionContext): Choice[] =>
+	(context.accounts ?? context.rotation).map(value => ({ value, description: "Account or saved label" }));
+
 const families = (): Choice[] => ACCOUNT_FAMILIES.map(value => ({ value, description: "Account family" }));
 
 const toggle = (): Choice[] => [
@@ -41,6 +45,8 @@ const SUBCOMMANDS: readonly Subcommand[] = [
 	{ name: "status", description: "Show rotation, current account, cooldowns and invalidations" },
 	{ name: "limits", description: "Show the active account's usage limits", takesArgument: true, choices: refresh },
 	{ name: "accounts", description: "List every account with plan, quota and routing status", takesArgument: true, choices: refresh },
+	{ name: "rename", description: "Set an account display name", takesArgument: true, choices: labelAccounts },
+	{ name: "unrename", description: "Remove an account display name", takesArgument: true, choices: labelAccounts },
 	{ name: "best", description: "Switch to an account that can work right now" },
 	{ name: "next", description: "Step to the next fallback account" },
 	{ name: "switch", description: "Switch to a specific account, e.g. anthropic-account-2", takesArgument: true, choices: accounts },

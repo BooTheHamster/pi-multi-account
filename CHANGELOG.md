@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `/multi-account rename <provider-id> <name>` and `unrename` persist presentation-only account labels, distinguishing slots without changing provider IDs or routing.
 - `/multi-account reset <provider>` clears only that provider's cooldowns. The change is written under the state-file lock first and memory is updated only after that write succeeds. If another Pi process holds the lock, nothing changes and the command says so. Once the write has landed, the reset is reported as done even if the merged file contains another session's entry this build cannot read; that entry is skipped and left on disk. An unknown provider name is reported and changes nothing.
 - Cooldown notices name the provider, the cause, and the local expiry time with the remaining delay, plus the reset command.
 

@@ -20,7 +20,7 @@ test("an empty prefix offers every subcommand with a description", () => {
 
 test("a partial subcommand narrows the list", () => {
 	assert.deepEqual(values(complete("sw")), ["switch "]);
-	assert.deepEqual(values(complete("re"))?.sort(), ["rediscover", "reload", "remove ", "reset ", "revive "]);
+	assert.deepEqual(values(complete("re"))?.sort(), ["rediscover", "reload", "remove ", "rename ", "reset ", "revive "]);
 	assert.deepEqual(complete("zzz"), []);
 });
 
@@ -35,6 +35,12 @@ test("recovery completions offer excluded and invalidated targets absent from ro
 	assert.deepEqual(values(complete("include ")), ["include excluded-account", "include anthropic/hidden-model"]);
 	assert.deepEqual(values(complete("revive ")), ["revive dead-account", "revive all"]);
 	assert.deepEqual(values(complete("remove anthropic")), ["remove anthropic", "remove anthropic-account-2"]);
+});
+
+test("account labels complete all account IDs, including excluded slots and stale labels", () => {
+	const context = { rotation: ["anthropic"], accounts: ["anthropic", "excluded-slot", "removed-slot"] };
+	assert.deepEqual(values(completeCommandArguments("rename excluded", context)), ["rename excluded-slot"]);
+	assert.deepEqual(values(completeCommandArguments("unrename removed", context)), ["unrename removed-slot"]);
 });
 
 test("limits and accounts offer refresh", () => {

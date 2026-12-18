@@ -58,6 +58,7 @@
     "model-catalog.ts",
     "model-pins.ts",
     "command-completions.ts",
+    "account-labels.ts",
     "openai-chatgpt.ts",
     "google-transport",
     "google-connect.ts",

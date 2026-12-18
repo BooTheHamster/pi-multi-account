@@ -25,6 +25,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createPayloadStream, PAYLOAD_ADMISSION } from "./provider-payload-stream.ts";
 import { completeCommandArguments } from "./command-completions.ts";
+import { accountLabel, normalizeAccountLabels, updateAccountLabels, validAccountLabel } from "./account-labels.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { recoveryProjectionSupported } from "./recovery-session.ts";
 import { createRecoveryArchives, RECOVERY_DETAIL } from "./recovery-archive.ts";
 import { recoveryTools } from "./recovery-tools.ts";
@@ -449,6 +451,7 @@ type ProviderFailoverConfig = {
 	pendingPollMs?: number;
 	maxAutoContinuesPerPrompt?: number;
 	fallbacks?: string[];
+	accountLabels?: Record<string, string>;
 	openaiCodexAliases?: OpenAICodexAliasConfig[];
 	anthropicOAuthAliases?: AnthropicOAuthAliasConfig[];
 	limitErrorPatterns?: string[];
@@ -553,6 +556,7 @@ type RuntimeConfig = Required<
 		| "pendingPollMs"
 		| "maxAutoContinuesPerPrompt"
 		| "fallbacks"
+		| "accountLabels"
 		| "limitErrorPatterns"
 		| "authErrorPatterns"
 		| "transientErrorPatterns"
@@ -1923,6 +1927,7 @@ function normalizeConfig(raw: ProviderFailoverConfig): RuntimeConfig {
 			positiveOr(raw.maxAutoContinuesPerPrompt, 8),
 		),
 		fallbacks: stringArray(raw.fallbacks),
+		accountLabels: normalizeAccountLabels(raw.accountLabels),
 		openaiCodexAliases: Array.isArray(raw.openaiCodexAliases)
 			? raw.openaiCodexAliases
 			: [],
@@ -3830,6 +3835,17 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 	let thinkingPreferenceChanged = !hasExplicitCliSelection;
 	const sessionInstanceId = `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
 	let config = loadConfig();
+	const label = (provider: string, fallback = provider) => accountLabel(config.accountLabels, provider, fallback);
+	const labelledProvider = (provider: string) => label(provider) === provider ? provider : `${label(provider)} (${provider})`;
+	function removeAccountLabels(ids: string[], ctx: any) {
+		if (!ids.length) return;
+		try {
+			const saved = mutateConfigFile(CONFIG_PATH, disk => ({ accountLabels: updateAccountLabels(disk.accountLabels, ids) }));
+			config = { ...config, accountLabels: normalizeAccountLabels(saved.accountLabels) };
+		} catch {
+			for (const id of ids) ctx.ui.notify(`pi-multi-account: account ${id} was removed, but its label could not be saved. Run /multi-account unrename ${id}.`, "warning");
+		}
+	}
 	let recoveryContext: any;
 	let recoveryController: AbortController | undefined;
 	let recoveryProvisional: string | undefined;
@@ -5381,12 +5397,13 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 							)
 						: undefined);
 			if (!snapshot) {
-				ctx.ui.setStatus("multi-account-quota", undefined);
+				ctx.ui.setStatus("multi-account-quota", label(provider, "") || undefined);
 				return;
 			}
 			const display = displayUsageSnapshot(snapshot, ctx?.model?.id);
 			const spare = readyElsewhereCount(ctx, provider);
-			const text = `${formatUsageCompact(display)} | ${
+			const prefix = label(provider, "");
+			const text = `${prefix ? `${prefix} | ` : ""}${formatUsageCompact(display)} | ${
 				spare > 0 ? `+${spare} ready` : "no spare"
 			}`;
 			const color =
@@ -5587,10 +5604,10 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 			const entry = auth[provider];
 			const snapshot = cachedUsage(provider);
 			const account = snapshot?.account ?? "—";
-			const alias =
+			const alias = label(provider,
 				snapshot?.account && snapshot.account.includes("@")
 					? snapshot.account.slice(0, snapshot.account.indexOf("@"))
-					: snapshot?.account ?? "—";
+					: snapshot?.account ?? "—");
 			const duplicate = duplicateOf.get(provider);
 			let status: string;
 			if (!entry || !isEntryUsable(entry)) status = "unavailable · no credential";
@@ -5639,12 +5656,12 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 			`Earliest known quota recovery: ${overview.filter((r) => r.estimate === earliest).map((r) => r.provider).join(", ")} in ~${formatDelay(earliest - now)} — not guaranteed availability or model compatibility`;
 		const header = ["Slot", "Alias", "Account", "Plan", "Primary left", "Reset", "Secondary left", "Reset", "Tertiary left", "Reset", "Observed", "Quota estimate", "Status"];
 		const widths = header.map((title, column) =>
-			Math.max(title.length, ...rows.map((row) => row[column].length)),
+			Math.max(visibleWidth(title), ...rows.map((row) => visibleWidth(row[column]))),
 		);
 		const line = (row: string[]) =>
-			row.map((cell, column) => cell.padEnd(widths[column])).join("  ").trimEnd();
+			row.map((cell, column) => cell + " ".repeat(Math.max(0, widths[column] - visibleWidth(cell)))).join("  ").trimEnd();
 		return [
-			"pi-multi-account accounts — provider metadata only; — = not reported",
+			Object.keys(config.accountLabels).length ? "pi-multi-account accounts — custom labels or provider metadata; — = not reported" : "pi-multi-account accounts — provider metadata only; — = not reported",
 			line(header),
 			line(widths.map((width) => "-".repeat(width))),
 			...rows.map(line),
@@ -7137,8 +7154,8 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 		// picking up accounts that freed up, which is the opposite of what it does.
 		ctx.ui.notify(
 			spent
-				? `pi-multi-account: switched to ${model.provider}/${model.id} — its quota forecast still says spent (~${formatUntil(until)}), but a forecast is not a verdict: it is tried right now, and re-checked at least every ${formatDelay(config.maxRecheckIntervalMs)} regardless`
-				: `pi-multi-account: switched to ${model.provider}/${model.id}`,
+				? `pi-multi-account: switched to ${labelledProvider(model.provider)}/${model.id} — its quota forecast still says spent (~${formatUntil(until)}), but a forecast is not a verdict: it is tried right now, and re-checked at least every ${formatDelay(config.maxRecheckIntervalMs)} regardless`
+				: `pi-multi-account: switched to ${labelledProvider(model.provider)}/${model.id}`,
 			"info",
 		);
 	}
@@ -7269,7 +7286,7 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 				),
 			});
 			ctx.ui.notify(
-				`Provider failover [v${VERSION}]: ${from} → ${to} (${reason})${options.cooldownNotice ? `. ${options.cooldownNotice}` : ""}`,
+				`Provider failover [v${VERSION}]: ${sourceModel?.provider ? `${labelledProvider(sourceModel.provider)}/${sourceModel.id}` : from} → ${labelledProvider(fallback.provider)}/${fallback.id} (${reason})${options.cooldownNotice ? `. ${options.cooldownNotice}` : ""}`,
 				"warning",
 			);
 			return true;
@@ -8646,7 +8663,7 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 		// runs on the fresh account. This is the floor: never worse than switching by hand.
 		if (isBreakerOpen()) {
 			ctx.ui?.notify?.(
-				`Provider failover: switched to ${ctx.model?.provider ?? "a fresh account"} but auto-continue is paused (safe mode after repeated failures). Send your message to continue here, or /multi-account reset to re-enable auto-continue.`,
+				`Provider failover: switched to ${ctx.model?.provider ? labelledProvider(ctx.model.provider) : "a fresh account"} but auto-continue is paused (safe mode after repeated failures). Send your message to continue here, or /multi-account reset to re-enable auto-continue.`,
 				"warning",
 			);
 			return false;
@@ -9855,6 +9872,36 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 		const [commandRaw, arg1] = parts;
 		const command = (commandRaw || "status").toLowerCase();
 
+		if (command === "rename" || command === "unrename") {
+			if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(args.replaceAll("\u200d", ""))) {
+				ctx.ui.notify("pi-multi-account: control characters are not allowed in account names", "warning");
+				return;
+			}
+			const match = args.trim().match(/^\S+\s+(\S+)(?:\s+([\s\S]*))?$/u);
+			const id = match?.[1];
+			const rawName = match?.[2];
+			const name = rawName?.trim();
+			if (!id || (command === "rename" ? !validAccountLabel(rawName) || !validAccountLabel(name) : rawName !== undefined)) {
+				ctx.ui.notify("pi-multi-account: usage: rename <provider-id> <name> | unrename <provider-id>; names must be nonempty and contain no control characters", "warning");
+				return;
+			}
+			if (command === "rename" && !Object.hasOwn(readAuthFile(), id)) {
+				ctx.ui.notify(`pi-multi-account: unknown account ${id}`, "warning");
+				return;
+			}
+			try {
+				const saved = mutateConfigFile(CONFIG_PATH, disk => ({
+					accountLabels: updateAccountLabels(disk.accountLabels, [id], command === "rename" ? name : undefined),
+				}));
+				config = { ...config, accountLabels: normalizeAccountLabels(saved.accountLabels) };
+				updateUsageStatus(ctx);
+				ctx.ui.notify(`pi-multi-account: ${command === "rename" ? `named ${id} ${name}` : `removed label for ${id}`}`, "info");
+			} catch {
+				ctx.ui.notify("pi-multi-account: label was not saved; check config syntax, permissions and lock", "error");
+			}
+			return;
+		}
+
 		if (command === "pins") {
 			if (parts.length > 2 || (arg1 && arg1 !== "list")) {
 				ctx.ui.notify("pi-multi-account: usage: /multi-account pins [list]", "warning");
@@ -9954,14 +10001,14 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 				ctx.ui.notify(`pi-multi-account: no available models for ${provider}`, "warning");
 				return;
 			}
-			const choice = await ctx.ui.select(`Models — ${provider}`, choices);
+			const choice = await ctx.ui.select(`Models — ${labelledProvider(provider)}`, choices);
 			if (!choice || sessionClosed || epoch !== chainEpoch || !ctx.isIdle() || ctx.model?.provider !== provider) return;
 			const model = models.find((candidate: any) => candidate.id === choice);
 			if (!model) return;
 			// Use the native manual-selection path: it applies this model's thinking default
 			// and emits model_select. Do not restore the previous model's effort as failover does.
 			if (await setModelEnsuringVisible(model, ctx)) {
-				ctx.ui.notify(`pi-multi-account: selected ${provider}/${choice}; use /multi-account save-default to keep this model and thinking for new sessions`, "info");
+				ctx.ui.notify(`pi-multi-account: selected ${labelledProvider(provider)}/${choice}; use /multi-account save-default to keep this model and thinking for new sessions`, "info");
 			}
 			return;
 		}
@@ -10222,6 +10269,7 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 			}
 			const removed = await removeAuthSlot(ctx, id);
 			if (removed) {
+				removeAccountLabels([id], ctx);
 				ctx.ui.notify(
 					`pi-multi-account: removed ${id}. Rotation: ${rotation.join(" → ") || "none"}`,
 					"info",
@@ -10279,9 +10327,12 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 				]),
 			].filter((id) => /-account-\d+$/.test(id));
 			let failedSlotRemovals = 0;
+			const successfullyRemoved: string[] = [];
 			for (const id of removedSlots) {
-				if (!(await removeAuthSlot(ctx, id, false, false))) failedSlotRemovals++;
+				if (await removeAuthSlot(ctx, id, false, false)) successfullyRemoved.push(id);
+				else failedSlotRemovals++;
 			}
+			removeAccountLabels(successfullyRemoved, ctx);
 			if (failedSlotRemovals > 0) {
 				ctx.ui.notify(
 					`pi-multi-account: could not safely remove ${failedSlotRemovals} alias credential(s); auth.json entries were left intact.`,
@@ -10484,7 +10535,7 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 				return;
 			}
 			ctx.ui.notify(
-				`${formatUsageDetails(displayUsageSnapshot(snapshot))}${warning ? `\nRefresh warning: ${warning}` : ""}`,
+				`${label(provider, "") ? `Account: ${labelledProvider(provider)}\n` : ""}${formatUsageDetails(displayUsageSnapshot(snapshot))}${warning ? `\nRefresh warning: ${warning}` : ""}`,
 				warning ? "warning" : "info",
 			);
 			return;
@@ -10840,7 +10891,7 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 
 		refreshDiscovery(false, ctx);
 		const current = ctx.model
-			? `${ctx.model.provider}/${ctx.model.id}`
+			? `${labelledProvider(ctx.model.provider)}/${ctx.model.id}`
 			: "none";
 		// What the rotation looks like to anything that does NOT load this extension: a memory
 		// extension consolidating its notes, an external CLI, any `pi -p --no-extensions` child.
@@ -10875,7 +10926,7 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 							? `${providerUsageLabel(ctx.model.provider)} | ${qwenLiveStatus(ctx.model.provider)}`
 							: "not loaded"
 				}`,
-				`Rotation (${rotation.length}): ${rotation.join(" → ") || "none — log in to an account"}`,
+				`Rotation (${rotation.length}): ${rotation.map(labelledProvider).join(" → ") || "none — log in to an account"}`,
 				`Excluded providers: ${config.excludedProviders.join(", ") || "none"}`,
 				`Excluded models: ${config.excludedModels.join(", ") || "none"}`,
 				// Naming them is the point: they used to be dropped from rotation in silence, so
@@ -10936,7 +10987,7 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 				// was the only way anyone found to reach a chosen account.
 				`Switch accounts: /multi-account best — jump straight to an account that can work now · /multi-account switch <provider> — e.g. /multi-account switch ${rotation.find((p) => p !== ctx.model?.provider) ?? rotation[0] ?? "<provider>"} · /multi-account next steps through the rotation in order`,
 				`Model pins: ${Object.entries(config.pinnedModels).map(([scope, id]) => `${scope}/${id}`).join(", ") || "none"} · /multi-account pins to inspect`,
-				`Other commands: status | accounts [refresh] | best | priority [...] | limits [refresh] | models | pick | pin <provider/model> | unpin <provider-or-family> | pins [list] | save-default | log [N|on|off] | only-active [on|off] | rediscover | add [anthropic|codex|kimi|cursor|ollama|qwen] | remove [anthropic|codex|kimi|cursor|ollama|qwen|<provider-id>] | exclude <provider-id|provider-id/model-id> | include <provider-id|provider-id/model-id> | revive <provider|all> | clear | stop | reset [provider] | reload | enable | disable`,
+				`Other commands: status | accounts [refresh] | rename <provider-id> <name> | unrename <provider-id> | best | priority [...] | limits [refresh] | models | pick | pin <provider/model> | unpin <provider-or-family> | pins [list] | save-default | log [N|on|off] | only-active [on|off] | rediscover | add [anthropic|codex|kimi|cursor|ollama|qwen] | remove [anthropic|codex|kimi|cursor|ollama|qwen|<provider-id>] | exclude <provider-id|provider-id/model-id> | include <provider-id|provider-id/model-id> | revive <provider|all> | clear | stop | reset [provider] | reload | enable | disable`,
 			].join("\n"),
 			"info",
 		);
@@ -10961,6 +11012,7 @@ export default function piMultiAccount(pi: ExtensionAPI) {
 			description: "Manage automatic multi-account failover & rotation",
 			getArgumentCompletions: prefix => completeCommandArguments(prefix, {
 				rotation,
+				accounts: [...new Set([...Object.keys(readAuthFile()), ...Object.keys(config.accountLabels)])],
 				invalidated: [...invalidatedByProvider.keys()],
 				excluded: [...config.excludedProviders, ...config.excludedModels],
 				cooldownProviders: [...new Set([

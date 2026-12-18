@@ -22,6 +22,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { VERSION as PI_HOST_VERSION } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { piAutoPersistsSelectedModel } from "../pi-contract.ts";
 import { childFacingAuthEntryForSlot } from "../slot-proxy-auth.ts";
 import { publishedRouteFor } from "../slot-proxy.ts";
@@ -1009,6 +1010,105 @@ test("save-default refuses a busy session", async () => {
 	assert.equal(readFileSync(SETTINGS, "utf8"), "{}");
 });
 
+test("account labels persist independently of auth and preserve other config", async () => {
+	const t = setup({ accounts: TWO_ACCOUNTS, config: { unrelated: "kept", accountLabels: { stale: "Old" } } });
+	const beforeAuth = readFileSync(AUTH, "utf8");
+	try {
+		const concurrent = JSON.parse(readFileSync(CONFIG, "utf8"));
+		concurrent.accountLabels.concurrent = "Other session";
+		writeFileSync(CONFIG, JSON.stringify(concurrent));
+		await t.command("rename anthropic Personal Plus");
+		await t.command("rename openai-codex-account-2 Рабочая команда 👩‍💻");
+		await t.command("rename missing Invalid");
+		await t.command("rename anthropic Bad\x1b[31m");
+		await t.command("rename anthropic");
+		let disk = JSON.parse(readFileSync(CONFIG, "utf8"));
+		assert.deepEqual(disk.accountLabels, { stale: "Old", concurrent: "Other session", anthropic: "Personal Plus", "openai-codex-account-2": "Рабочая команда 👩‍💻" });
+		assert.equal(disk.unrelated, "kept");
+		await t.command("rename anthropic Changed Name");
+		await t.command("unrename stale");
+		await t.command("reload");
+		await t.command("status");
+		assert.match(t.rec.notifies.at(-1) ?? "", /Changed Name \(anthropic\)/);
+		disk = JSON.parse(readFileSync(CONFIG, "utf8"));
+		assert.equal(disk.accountLabels.stale, undefined);
+		assert.equal(disk.accountLabels.anthropic, "Changed Name");
+		assert.equal(readFileSync(AUTH, "utf8"), beforeAuth);
+		assert.deepEqual(t.rec.setModels, []);
+	} finally { await t.fire("session_shutdown"); }
+});
+
+test("account labels appear in accounts, picker and footer without changing model selection", async () => {
+	const now = Date.now();
+	const t = setup({ accounts: TWO_ACCOUNTS, current: { provider: "anthropic", id: "claude-opus-4-8" },
+		config: { childProxy: false, showUsage: true, accountLabels: { anthropic: "Work 漢字", "openai-codex-account-2": "Personal" } },
+		seedState: { stateVersion: 5, usageByProvider: {
+			anthropic: { provider: "anthropic", family: "anthropic", fetchedAt: now, account: "same@example.com", plan: "plus" },
+			"openai-codex-account-2": { provider: "openai-codex-account-2", family: "codex", fetchedAt: now, account: "same@example.com", plan: "team" },
+		} },
+	});
+	try {
+		await t.command("accounts");
+		const table = t.rec.notifies.at(-1) ?? "";
+		assert.match(table, /anthropic\s+Work 漢字\s+same@example\.com\s+plus/);
+		assert.match(table, /openai-codex-account-2\s+Personal\s+same@example\.com\s+team/);
+		const rows = table.split("\n").filter(line => line.includes("same@example.com"));
+		assert.equal(rows.length, 2);
+		assert.equal(visibleWidth(rows[0].slice(0, rows[0].indexOf("same@example.com"))), visibleWidth(rows[1].slice(0, rows[1].indexOf("same@example.com"))));
+		t.ctx.hasUI = true;
+		t.ctx.modelRegistry.getAvailable = () => t.ctx.modelRegistry.getAll();
+		await t.command("rename anthropic Work 漢字");
+		let title = "";
+		t.ctx.ui.select = async (value: string) => { title = value; return undefined; };
+		await t.command("pick");
+		assert.match(title, /Work 漢字 \(anthropic\)/);
+		assert.ok(t.rec.statuses.some(entry => entry.value?.includes("Work 漢字")));
+		assert.deepEqual(t.rec.setModels, []);
+	} finally { await t.fire("session_shutdown"); }
+});
+
+test("account labels decorate failover notices but retain the route IDs", async () => {
+	const t = setup({ accounts: TWO_ACCOUNTS, current: { provider: "anthropic", id: "claude-opus-4-8" },
+		config: { childProxy: false, autoContinue: false, accountLabels: { anthropic: "First", "openai-codex-account-2": "Second" } } });
+	try {
+		await finishError(t, "anthropic", "claude-opus-4-8", "429 rate limit");
+		assert.equal(t.ctx.model.provider, "openai-codex-account-2");
+		assert.ok(t.rec.notifies.some(text => text.includes("First (anthropic)") && text.includes("Second (openai-codex-account-2)")));
+		assert.ok(t.rec.setModels.some(model => model.startsWith("openai-codex-account-2/")));
+	} finally { await t.fire("session_shutdown"); }
+});
+
+test("account label deletion follows successful account removal, including partial clear", async () => {
+	const accounts = { anthropic: { type: "api_key", key: "fixture-a" }, "test-account-2": { type: "api_key", key: "fixture-b" }, "test-account-3": { type: "api_key", key: "fixture-c" } };
+	const t = setup({ accounts, config: { childProxy: false, accountLabels: { anthropic: "Base", "test-account-2": "Two", "test-account-3": "Three" } } });
+	const remove = t.ctx.modelRegistry.authStorage.delete;
+	t.ctx.modelRegistry.authStorage.delete = async (id: string) => { if (id === "test-account-3") throw Error("fixture failure"); await remove(id); };
+	try {
+		await t.command("clear");
+		const disk = JSON.parse(readFileSync(CONFIG, "utf8"));
+		assert.deepEqual(disk.accountLabels, { anthropic: "Base", "test-account-3": "Three" });
+		const auth = JSON.parse(readFileSync(AUTH, "utf8"));
+		assert.ok(auth["test-account-3"]); assert.equal(auth["test-account-2"], undefined);
+	} finally { await t.fire("session_shutdown"); }
+});
+
+test("account label cleanup warns when config is locked after account removal", async () => {
+	const t = setup({ accounts: TWO_ACCOUNTS, config: { childProxy: false, accountLabels: { "openai-codex-account-2": "Work" } } });
+	const lockfile = createRequire(import.meta.url)("proper-lockfile") as { lockSync(path: string, options: object): () => void };
+	const release = lockfile.lockSync(CONFIG, { realpath: false });
+	try {
+		await t.command("rename anthropic Unsaved");
+		assert.equal(JSON.parse(readFileSync(CONFIG, "utf8")).accountLabels.anthropic, undefined);
+		assert.ok(t.rec.notifies.some(text => text.includes("label was not saved")));
+		await t.command("remove openai-codex-account-2");
+		assert.equal(JSON.parse(readFileSync(AUTH, "utf8"))["openai-codex-account-2"], undefined);
+		assert.equal(JSON.parse(readFileSync(CONFIG, "utf8")).accountLabels["openai-codex-account-2"], "Work");
+		assert.ok(t.rec.notifies.some(text => text.includes("unrename openai-codex-account-2")));
+	} finally { release(); await t.fire("session_shutdown"); }
+	await t.command("unrename openai-codex-account-2");
+	assert.equal(JSON.parse(readFileSync(CONFIG, "utf8")).accountLabels["openai-codex-account-2"], undefined);
+});
+
 test("pin controls persist one family preference without selecting or filtering models", async () => {
 	const t = setup({ config: { preferredModels: { "openai-codex": ["gpt-5.5", "gpt-5.4"] }, pinnedModels: { anthropic: "claude-opus-4-8" }, unrelated: "kept" } });
 	const registry = t.ctx.modelRegistry.getAll().map((model: any) => `${model.provider}/${model.id}`);
@@ -1735,13 +1835,14 @@ test(
 				},
 			},
 			current: { provider: "xai", id: "grok-4.6" },
-			config: { showUsage: false },
+			config: { showUsage: false, accountLabels: { xai: "Work" } },
 		});
 
 		try {
 			await t.fire("session_start");
 			await t.command("limits");
 			assert.equal(billingRequests, 1);
+			assert.ok(t.rec.notifies.some(message => message.includes("Account: Work (xai)")));
 			assert.ok(
 				t.rec.notifies.some(
 					(message) => message.includes("Limits for xAI") && message.includes("75% left"),
@@ -10830,12 +10931,12 @@ test("accounts refresh explicitly loads every supported account while the footer
 				},
 			},
 			current: { provider: "openai-codex", id: "gpt-5.5" },
-			config: { showUsage: false },
+			config: { showUsage: false, accountLabels: { "openai-codex": "Personal Plus" } },
 		});
 		await t.command("accounts refresh");
 		const table = t.rec.notifies.at(-1) ?? "";
 		assert.equal(authorization, "Bearer refresh-only-secret");
-		assert.match(table, /bob\s+bob@example\.com\s+plus/);
+		assert.match(table, /Personal Plus\s+bob@example\.com\s+plus/);
 		assert.match(table, /5h 75%/);
 		assert.doesNotMatch(table, /refresh-only-secret|refresh-only-token|workspace-id/);
 	} finally {

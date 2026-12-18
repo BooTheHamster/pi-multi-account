@@ -105,7 +105,9 @@ All three names are aliases for the same command: `/multi-account`, `/provider-f
 |---|---|
 | `status` (default) | Show enabled state, current model, rotation, login slots, cooldowns, invalidations, pending resume. |
 | `limits [refresh]` | Show active-account session/weekly limits; `refresh` bypasses the cache. Aliases: `usage`, `quota`. |
-| `accounts [refresh]` | List every configured slot with provider-reported alias/email, plan, separate remaining quota/reset columns, observation age, and routing status. Sorts fresh known quota-recovery estimates first and highlights the earliest; this is not verified availability or rotation priority. Multiple exhausted coupled windows require the latest reset; independent Cursor pools have no account-wide estimate. Stale/unknown evidence stays labelled, and retry backoff remains a separate next-check schedule. Uses cached metadata unless `refresh` is explicit. |
+| `accounts [refresh]` | List every configured slot with its custom label or provider-reported alias, email, plan, separate remaining quota/reset columns, observation age, and routing status. Sorts fresh known quota-recovery estimates first and highlights the earliest; this is not verified availability or rotation priority. Multiple exhausted coupled windows require the latest reset; independent Cursor pools have no account-wide estimate. Stale/unknown evidence stays labelled, and retry backoff remains a separate next-check schedule. Uses cached metadata unless `refresh` is explicit. |
+| `rename <provider-id> <name>` | Save a display-only name for an existing account slot. Spaces and Unicode are supported; control characters are rejected. |
+| `unrename <provider-id>` | Remove a saved name, including for a slot that has already been removed. |
 | `rediscover` | Force a re-scan of `auth.json`, rebuild the rotation, and refresh Codex model catalogs now. |
 | `add [anthropic\|openai\|codex\|kimi\|cursor\|ollama\|qwen]` | Print the next free account slot to select from the interactive `/login` picker. `openai` means new native ChatGPT OAuth on a supporting host; `codex` remains legacy. Subscription families use `/login`; API-key families are filled in `auth.json`. |
 | `remove [anthropic\|openai\|codex\|kimi\|cursor\|ollama\|qwen\|<provider-id>]` | **Log out** an account by deleting its credential, including unmanaged providers such as `opencode-go`. Family name drops the highest numbered alias slot; a full provider id removes that exact slot. Does not remove individual models. Aliases: `rm`, `delete`. Use `exclude` to keep the login. |
@@ -122,6 +124,10 @@ All three names are aliases for the same command: `/multi-account`, `/provider-f
 | `reset [provider]` | With a provider ID, clear only that provider's account and model cooldowns. This leaves invalidations and pending auto-resume alone. With no argument, clear all cooldowns, invalidations and any pending auto-resume. |
 | `reload` | Reload config from disk and re-discover accounts. |
 | `enable` / `disable` | Turn failover on/off for the current Pi process. |
+
+### Account display names
+
+Use `/multi-account rename openai-codex Personal` and `/multi-account rename openai-codex-account-2 Work Team` to distinguish accounts, even when they share an email. Names are saved in `provider-failover.json` as `accountLabels`, keyed by the original provider ID. They are presentation only: routing, credentials, quotas, model registration and the built-in `/model` and `/login` menus retain the original IDs. Accounts without a name keep their existing display. Labels survive re-login to the same slot and are removed after a successful `remove` or for successfully deleted slots in `clear`; if saving that removal fails, use `unrename` as prompted. Other running sessions pick up changes on `reload` or restart. Names are limited to 160 UTF-16 code units; terminal control and formatting characters are rejected (Unicode ZWJ is allowed).
 
 ### Exclude without logging out
 
